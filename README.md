@@ -237,3 +237,46 @@ reference/c211-volvo/       我从官方包里摘出来的关键小文件（对�
 3. 能不能找卖家要到 **Box-C213 / 本田 的"系统升级包"**（就是那个含 `rootfs.img` 的 rar/zip）？
    要到的话，阶段 4 就能做出完全定制、免拆机的固件。
 4. 车型年款？——影响 MCU 侧，不影响上面所有步骤。
+
+---
+
+## 8. 仓库约定（Git）
+
+**只提交代码、文档、文本配置。** 镜像包与二进制不入库，可用脚本重新生成。
+
+### 入库
+```
+docs/            全部文档
+tools/*.py .sh .c    全部脚本与源码
+reference/       参考用的系统文件（文本）
+testimg/*.png    显示诊断测试图（体积小）
+wallpaper/*.jpg  壁纸成品
+gpio_pinout.png  引脚图
+```
+
+### 不入库（.gitignore）
+| 类型 | 路径 / 后缀 | 重新获取方式 |
+|---|---|---|
+| 镜像包与构建产物 | `out/`、`fw/`、`*.img` | `tools/build_image.sh` 从原厂包重打包 |
+| Qt 资源包 / 共享库 | `*.rcc`、`*.so` | `tools/rcc_inject.py`、`tools/build_card_rcc.py` 生成 |
+| ARM 可执行文件 | `tools/shellsrv`、`vsync*`、`pantest` | 由同名 `.c` 编译 |
+| fd/磁盘原始转储 | `*.raw`、`*.log` | 设备上重新抓 |
+| 板子照片、截图 | `crops/` | 现场拍照 |
+| 壁纸 PNG / 卡片图 | `*.png`（`crops/cards/gen/`）| `tools/gen_wallpaper.py`、`tools/gen_card_art.py` |
+
+### 重新生成被忽略的关键产物
+```bash
+# 壁纸（1920x720 星空）
+tools/.venv-ubi/bin/python tools/gen_wallpaper.py
+
+# 图片卡片背景图（需要先从 rootfs.img 解出 C212 rcc）
+tools/.venv-ubi/bin/python tools/gen_card_art.py --rcc <C212.rcc 路径>
+
+# 可刷镜像（首次会自动构建本地构建镜像，之后约 7 秒）
+tools/build_image.sh out/usb out/v2 tools/patch-v2.sh
+```
+
+### 版本与回退
+- 镜像版本号来自 `tools/VERSION`（必须 7 字符：`3.23.0` → 显示 `V3.23.0`）
+- 构建日期自动写入（系统信息里显示为 `V3.23.0.YYYY-MM-DD`）
+- 关键节点打 tag：`git tag -a v3.23.0-dev`；回退：`git checkout <tag>`
