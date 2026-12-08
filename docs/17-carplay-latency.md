@@ -145,3 +145,78 @@ CarPlay 有线连接的**固有**端到端延迟约 100–150ms（手机渲染 +
 
 如果加载完 §2 后"跟手"明显改善 → 说明滤波就是元凶。
 如果几乎无变化 → 说明延迟主要在手机侧/USB 链路，那就转向 §3 的刷新率与配拍优化。
+
+---
+
+## 8. 终极方案：vsync 同步翻转（垫片已编译，待部署）
+
+### 8.1 原理
+
+```
+现状：解码完成 → arkapi_show_fb(fd, addr) 立即翻页
+      → 若此刻正在扫描 → 上半屏旧帧 + 下半屏新帧 = 撕裂
+
+方案：解码完成 → ioctl(fd, FBIO_WAITFORVSYNC, 0) 等消隐
+              → arkapi_show_fb(fd, addr)  → 翻页只发生在回扫期间
+```
+
+`libarkcmn.so` 导出 `arkapi_show_fb`（0x644 字节）与 `arkapi_wait_for_vsync`；
+`libScreenStream.so`、`libarkadapt.so` 调用前者但未等 vsync。垫片拦截 `arkapi_show_fb`。
+
+### 8.2 ★ 必须用 glibc ≤2.27 的工具链（上次变砖的根因）
+
+上次的 shim 在 Debian bookworm（glibc 2.36）编译，`dlsym` 要求 `GLIBC_2.34`，
+在盒子的 glibc 2.27 上加载失败 → **MsnCoreApp 起不来 → 卡 logo、热点消失**。
+
+**正确做法**：在 `arm32v7/debian:buster-slim`（glibc 2.28，`dlsym` 仍在 libdl@GLIBC_2.4）里编译。
+
+```bash
+docker run --rm --platform linux/arm/v7 -v "$PWD/tools:/w" \
+  arm32v7/debian:buster-slim bash -c '
+    sed -i "s|deb.debian.org|archive.debian.org|g" /etc/apt/sources.list
+    sed -i "/security.debian.org/d; /buster-updates/d" /etc/apt/sources.list
+    apt-get -o Acquire::Check-Valid-Until=false update -qq
+    apt-get install -y -qq gcc libc6-dev
+    cd /w && gcc -shared -fPIC -O2 -Wall -o vsyncshim-armhf.so vsyncshim.c -ldl
+  '
+```
+
+**编译后必须检查**（不合格就不要部署）：
+```bash
+llvm-objdump -T tools/vsyncshim-armhf.so | grep GLIBC_
+# 期望只出现 GLIBC_2.4（本机实测如此）
+```
+源码刻意不用 stdio/printf，只用 `open/write/close/ioctl/dlsym/getenv/strlen`。
+
+**实测结果**：
+```
+NEEDED libdl.so.2, libc.so.6
+Version References: libdl.so.2 → GLIBC_2.4 ; libc.so.6 → GLIBC_2.4
+导出: arkapi_show_fb (global, Base)
+ABI: ELF32 ARM EABI5（与盒子库一致）
+sha256: 6fc299a4dcedf2bb8f6f90c9c405d09a4e8fc30383ef31b0399cc94832df8ce8
+```
+
+### 8.3 部署方式：只影响 carplay 进程
+
+```
+/usr/bin/carplay.real   ← 原二进制（备份）
+/usr/bin/carplay        ← 包装脚本：
+                            exec env LD_PRELOAD=/data/vsyncshim.so /usr/bin/carplay.real "$@"
+漏了 shim 时自动透传，保证 carplay 一定能起来。
+```
+
+> ⚠️ **绝对不要** 在 `/etc/profile` 里 `export LD_PRELOAD`。
+> 那会让**所有**动态链接程序都加载垫片，一旦不兼容就是整机起不来（上次事故）。
+
+**脚本**：`tools/install-vsyncshim.sh`（安装）、`tools/uninstall-vsyncshim.sh`（回滚）
+**关掉但不删文件**：`export VSYNCSHIM_OFF=1`
+**日志**：`/tmp/vsyncshim.log`（记录加载状态与翻页计数）
+
+### 8.4 验证
+
+1. **撕裂**：CarPlay 里左右快速滑动，撕裂线应消失
+2. **生效确认**：`cat /tmp/vsyncshim.log` 应出现 `vsync-before-flip enabled` 与递增的 `flips=`
+3. **性能**：等待 vsync 每帧最多多 1 个刷新周期（34Hz 下约 29ms）；
+   若主观变"迟钝"过多，可配合 60fps（2:1 配拍）抵消
+4. **回滚**：执行 uninstall 脚本 + 重启，或直接 `VSYNCSHIM_OFF=1`

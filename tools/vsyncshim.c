@@ -1,43 +1,103 @@
 /*
- * vsyncshim.c — 消除 CarPlay 撕裂
+ * vsyncshim.c — 让 CarPlay 翻页等垂直同步，消除撕裂
  *
- * 原理：libScreenStream.so 通过 arkapi_show_fb(fd, addr) 切换图层地址（翻页），
- *       但没有先等垂直同步，导致翻页发生在扫描过程中 → 撕裂。
- *       ARK 自带 arkapi_wait_for_vsync(fd) = ioctl(fd, FBIO_WAITFORVSYNC, 0)，
- *       这里在每次 show_fb 之前补一次等待。
+ * 原理
+ *   libScreenStream.so / libarkadapt.so 调用 arkapi_show_fb(fd, addr) 切换显示缓冲地址，
+ *   但没有先等垂直同步 → 翻页可能落在扫描过程中 → 上半屏旧帧、下半屏新帧 = 撕裂。
+ *   libarkcmn.so 提供 arkapi_wait_for_vsync(fd)（= ioctl(fd, FBIO_WAITFORVSYNC, 0)）。
+ *   本垫片拦截 arkapi_show_fb，在调用真正实现之前先等一次 vsync。
  *
- * 部署：LD_PRELOAD=/data/vsyncshim.so （在 /etc/profile 里、MsnCoreApp 启动前导出）
- * 回滚：删掉那行 export，重启
+ * 部署（★绝对不能写进 /etc/profile 全局导出，上次变砖就是这么来的）
+ *   /usr/bin/carplay           → 改成包装脚本
+ *   /usr/bin/carplay.real      → 原二进制
+ *   包装脚本: exec env LD_PRELOAD=/data/vsyncshim.so /usr/bin/carplay.real "$@"
  *
- * 编译：arm-linux-gnueabihf-gcc -shared -fPIC -O2 -o vsyncshim.so vsyncshim.c -ldl
+ * 关掉垫片（不改文件）
+ *   export VSYNCSHIM_OFF=1     → 直接透传，不等待
+ *
+ * 日志
+ *   /tmp/vsyncshim.log         → 记录加载与调用计数，便于事后核对
+ *
+ * 兼容性要求（重要）
+ *   目标机 glibc 2.27。必须用 glibc ≤2.27 的工具链编译，
+ *   否则会出现 "version `GLIBC_2.34' not found" 导致整个进程起不来。
+ *   本文件刻意不使用 stdio/printf，只用 open/write/close/ioctl/dlsym，
+ *   这些符号在 glibc 2.4 时代就已定型。
  */
 #define _GNU_SOURCE
 #include <dlfcn.h>
 #include <linux/fb.h>
-#include <stdio.h>
 #include <sys/ioctl.h>
+#include <fcntl.h>
 #include <unistd.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef int (*show_fb_t)(int fd, int addr);
 
-int arkapi_show_fb(int fd, int addr) {
-    static show_fb_t real = 0;
+static show_fb_t g_real_show = 0;
+static int      g_ready     = 0;
+static int      g_disabled  = 0;
+static unsigned long g_calls = 0;
 
-    if (!real) {
-        real = (show_fb_t)dlsym(RTLD_NEXT, "arkapi_show_fb");
-        /* 打印一次，确认垫片生效（写入 /tmp 便于事后核对） */
-        FILE *f = fopen("/tmp/vsyncshim.log", "a");
-        if (f) {
-            fprintf(f, "vsyncshim loaded, real=%p\n", (void *)real);
-            fclose(f);
-        }
-    }
-
-    /* 翻转前等一次垂直同步 */
+static void log_line(const char *s)
+{
+    int fd = open("/tmp/vsyncshim.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) {
+        write(fd, s, strlen(s));
+        close(fd);
+    }
+}
+
+static void log_num(const char *prefix, unsigned long v)
+{
+    char buf[64];
+    int  i = 0, j;
+    char tmp[24];
+    int  n = 0;
+
+    while (*prefix && i < 48) buf[i++] = *prefix++;
+    if (v == 0) tmp[n++] = '0';
+    while (v > 0) { tmp[n++] = (char)('0' + (v % 10)); v /= 10; }
+    for (j = n - 1; j >= 0 && i < 62; j--) buf[i++] = tmp[j];
+    buf[i++] = '\n';
+    buf[i]   = 0;
+    log_line(buf);
+}
+
+static void shim_init(void)
+{
+    const char *off;
+
+    g_real_show = (show_fb_t)dlsym(RTLD_NEXT, "arkapi_show_fb");
+    off = getenv("VSYNCSHIM_OFF");
+    g_disabled = (off && off[0] == '1') ? 1 : 0;
+
+    if (!g_real_show)
+        log_line("vsyncshim: WARN arkapi_show_fb not found (RTLD_NEXT)\n");
+    else if (g_disabled)
+        log_line("vsyncshim: loaded but DISABLED by VSYNCSHIM_OFF=1\n");
+    else
+        log_line("vsyncshim: loaded, vsync-before-flip enabled\n");
+
+    g_ready = 1;
+}
+
+int arkapi_show_fb(int fd, int addr)
+{
+    if (!g_ready)
+        shim_init();
+
+    if (!g_real_show)
+        return -1;            /* 找不到原实现：明确失败，便于发现 */
+
+    if (!g_disabled && fd >= 0) {
         int zero = 0;
-        ioctl(fd, FBIO_WAITFORVSYNC, &zero);
+        ioctl(fd, FBIO_WAITFORVSYNC, &zero);   /* 等消隐，翻页落在回扫期间 */
+        g_calls++;
+        if (g_calls == 1 || (g_calls % 300) == 0)
+            log_num("vsyncshim: flips=", g_calls);
     }
 
-    return real ? real(fd, addr) : -1;
+    return g_real_show(fd, addr);
 }
