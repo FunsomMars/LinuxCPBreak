@@ -1,0 +1,129 @@
+# 18 · 已知问题与修复（持续记录）
+
+---
+
+## 问题 1：CarPlay 声音只在手机扬声器，工厂模式里「disable phone link audio」默认勾选
+
+**现象**
+设置 → 工厂模式 → 手机互联设置 → `disable phone link audio` 默认处于勾选状态。
+CarPlay 连接后，音频无法选为 CarPlay 音源，声音只能从手机扬声器发出。
+必须手动取消勾选才正常。
+
+**根因（已定位）**
+
+| 项 | 值 |
+|---|---|
+| 配置键 | `DisablePhoneLinkAudio`（MsnCoreApp 中确认） |
+| 语义 | `1` = 禁用手机互联音频（勾选）；`0` = 正常由盒子出声 |
+| 默认行为 | **键不存在时按 1 处理** → 因此默认勾选 |
+| 运行时配置 | `/data/msncfg/FactoryConfig.ini`（由 `MsnFirstInit` 从模板复制） |
+| 模板 | `/msnprofile/FactoryConfig.ini` —— **根本不含这个键** |
+
+所以只要 `/data` 被清空（刷机、或本次事故救援时 `nand erase` userdata），
+就会回到模板 → 无键 → 默认禁用 → 声音留在手机。
+手动取消勾选只写进 `/data`，**下次擦数据/刷机又回来**。
+
+**修复**
+把 `DisablePhoneLinkAudio=0` 显式写进**模板**（和运行时配置）。
+脚本：[tools/fix-audio-default.sh](../tools/fix-audio-default.sh)
+
+```sh
+# 在盒子 shell 里
+sh /data/fix-audio-default.sh
+# 重启生效
+```
+
+脚本行为：备份 → 模板有键则改值、无键则追加 → 同步运行时配置 → `sync`。
+只追加/替换一行，不删改任何现有内容。
+
+**长期修复**
+重建 `out/usb/rootfs.img` 时同样把该键写入模板，此后出厂即正确。
+（原厂包仍在 `fw/honda/22款10.5代雅阁英仕派10.25寸屏-17型号定制APP/`，
+可用 `tools/build_image.sh` 重新打包。）
+
+**同类风险**
+任何「键不存在时取默认值」的配置项，在 `/data` 被清空后都会回到厂商默认。
+本次事故用 `nand erase` 清过 userdata，因此这类问题可能不止一个。
+**建议**：恢复后逐项核对工厂设置页的每一项是否与用户预期一致。
+
+---
+
+## 问题 2：CarPlay 滑动不跟手（慢半拍）
+
+见 [docs/17-carplay-latency.md](17-carplay-latency.md)。
+头号嫌疑是 `/etc/ts.conf` 的 `variance delta=30` + `dejitter delta=100` 触摸滤波。
+
+---
+
+## 问题 3：CarPlay 专辑封面等渐变区域有"水波纹"
+
+- 静止时图案固定不动，切歌才变 → **空间性伪影**（不是时间性闪烁）
+- 已排除：`CARPLAY_NS_LEVEL`（那是麦克风降噪，与视频无关）
+- 待验证：抓 fb4 原始帧，判断伪影在帧缓冲里（→ 流/缩放问题）还是只在屏幕上（→ 面板）
+- 工具已就绪：`cat /dev/fb4` + tftp 上传 + `fb2png` 转换
+
+---
+
+## 问题 4：亿连（ECLink）卡片缺图标/背景
+
+- 激活被 `CarbitECSDK::LicenseManager` 拦住（需卖家授权，不做破解）
+- 卡片资源缺失（`libSetting.so` 标签表只有 CarLife/Android Auto/HiCar 等条目）
+- 状态：搁置
+
+---
+
+## 问题 5：功能卡片里没有「图片查看」
+
+**排查结论**
+
+| 检查项 | 结果 |
+|---|---|
+| `libPhoto.so` 是否存在 | ✅ 存在（63KB），提供 `ImageViewerPlugin : MsnPlugin` + `createMainWindow` |
+| 依赖是否齐全 | ✅ 全部满足（Qt4.7.4 在 `/usr/local/Qt4.7.4/lib`）|
+| 卡片图标是否存在 | ✅ `launcher` 资源里有 `phote_di_n.png` / `phote_di_h.png`（**厂商把 photo 拼成 phote**）|
+| 启动器是否认识该图标名 | ✅ `libLauncher-Box.so` 里有 `phote_di_` 字符串 |
+| `libMsnCommons.so` 应用注册 | ✅ 注册了 `Photo` |
+| 启动器如何决定显示 | 通过 `MsnApplication::getTag(AppTagId, QVariant)` 查询开关 |
+| 配置键 | `EnablePhoto`（MsnCoreApp 中确认，与 `EnableMusic` / `EnableVideo` 并列）|
+| 当前配置 | **没有 `EnablePhoto` 键 → 默认关闭 → 卡片不显示** |
+
+**修复**
+在 `/msnprofile/FactoryConfig.ini` 的 `[General]` 段加 `EnablePhoto=1`，重启生效。
+
+```sh
+mount -o remount,rw /
+cp /msnprofile/FactoryConfig.ini /msnprofile/FactoryConfig.ini.pre-photo
+sed -i 's/^AutoStartCarLink=1/AutoStartCarLink=1\nEnablePhoto=1/' /msnprofile/FactoryConfig.ini
+sync
+reboot
+```
+
+**注意**：图片应用资源包只有 `Photo-1024x600.rcc` / `Photo-800x480.rcc`，
+没有 1920×720 版本。启动器按 `getMostSimilarSRCCode()` 选最接近的分辨率**放大显示**，
+所以界面可能有轻微模糊，但功能可用。
+
+**已执行状态**：2026-12-07 20:5x 已加 `EnablePhoto=1` 并重启，待目视确认卡片是否出现。
+
+
+---
+
+## 更正：图片应用**支持 PNG**（此前结论错误）
+
+**曾经的错误判断**：看到 `/usr/local/Qt4.7.4/plugins/imageformats/` 下只有
+`libqjpeg.so` / `libqgif.so` / `libqico.so`，没有 `libqpng.so`，就断定"PNG 不支持"。
+
+**实际情况（objdump NEEDED + 符号实证）**：
+```
+libQtGui.so.4  NEEDED  libpng15.so.15
+libQtGui.so.4  导入    png_create_read_struct / png_get_IHDR / png_get_image_width …
+```
+说明这套 Qt 4.7.4 是用 `-qt-libpng` 编译的，**PNG 处理器内建在 libQtGui 里**，
+不是插件形式。所以 **PNG 可以正常打开**。
+
+**用户实测确认**：同一张图的 `.jpg` 和 `.png` 两个版本都能在车机上正常打开。
+
+**教训**：判断"某格式是否支持"不能只看插件目录——Qt 的图片处理器既可以做成
+插件（`plugins/imageformats/*.so`），也可以静态编进 `libQtGui`。
+正确做法是查 `libQtGui` 的 NEEDED 与导入符号（或直接在设备上试）。
+
+`tools/png2jpg.sh` 因此**不再必要**，保留仅为可选的批量转换工具（例如减小文件体积）。

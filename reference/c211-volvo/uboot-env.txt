@@ -1,0 +1,18 @@
+updatereset=yes
+baudrate=115200
+bootdelay=0
+backlight=30
+bootdelay=0
+screen=0
+loadaddr=0x1000000
+bootfile=zImage
+setbootargs=setenv bootargs console=ttyS0,115200n8 mem=180M earlyprintk=serial ubi.mtd=6 root=ubi0:rootfs rootfstype=ubifs rootwait ro ${mtdparts} screen=${screen}
+mmcdev=1
+mmcboot=run setbootargs ; fatload mmc ${mmcdev} ${loadaddr} ${bootfile}; bootz ${loadaddr} 
+mtddevname=S-Loader
+mtddevnum=0
+nandboot=run setbootargs ; bootnand
+spiboot=run setbootargs ; bootspi
+mtdparts=mtdparts=ark1680-nand:128k(S-Loader),512k(U-boot),512k(U-boot_back),256K(U-boot-Env),256K(arkdata),4m(kernel),106m(rootfs),6m(userdata),512K(bootlogo),3m(bootanimation),3m(reversingtrack),256K(Unicode)
+mtdids=nand0=ark1680-nand
+bootcmd=run nandboot
