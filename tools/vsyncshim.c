@@ -65,6 +65,28 @@ static void log_num(const char *prefix, unsigned long v)
     log_line(buf);
 }
 
+static void log_n3(const char *prefix, long a, long b, long c)
+{
+    char buf[96];
+    int  i = 0, j, n;
+    char tmp[24];
+    const char *p = prefix;
+
+    while (*p && i < 40) buf[i++] = *p++;
+    for (int k = 0; k < 3; k++) {
+        long v = (k == 0) ? a : (k == 1 ? b : c);
+        n = 0;
+        if (v < 0) { buf[i++] = '-'; v = -v; }
+        if (v == 0) tmp[n++] = '0';
+        while (v > 0) { tmp[n++] = (char)('0' + (v % 10)); v /= 10; }
+        for (j = n - 1; j >= 0 && i < 88; j--) buf[i++] = tmp[j];
+        if (k < 2) buf[i++] = ',';
+    }
+    buf[i++] = '\n';
+    buf[i] = 0;
+    log_line(buf);
+}
+
 static void shim_init(void)
 {
     const char *off;
@@ -110,4 +132,34 @@ int arkapi_show_fb(int fd, int addr)
     }
 
     return g_real_show(fd, addr);
+}
+
+/* ------------------------------------------------------------------
+ * 诊断用：把 CarPlay 协商到的推流分辨率打出来
+ *   ScreenStreamSetWidthHeight(r0, r1, r2)：实现在 libScreenStream.so，
+ *   反汇编显示它把 r1/r2 存进 context（offset 0xc / 0x10），r0 未使用。
+ *   因此这里按三参数拦截，日志里第 2、3 个数字就是 宽,高。
+ * ------------------------------------------------------------------ */
+typedef void (*setwh_t)(int, int, int);
+
+void ScreenStreamSetWidthHeight(int a, int b, int c)
+{
+    static setwh_t real_setwh = 0;
+
+    if (!g_ready)
+        shim_init();
+
+    if (!real_setwh) {
+        real_setwh = (setwh_t)dlsym(RTLD_NEXT, "ScreenStreamSetWidthHeight");
+        if (!real_setwh) {
+            void *h = dlopen("libScreenStream.so", RTLD_LAZY);
+            if (!h) h = dlopen("/usr/lib/libScreenStream.so", RTLD_LAZY);
+            if (h) real_setwh = (setwh_t)dlsym(h, "ScreenStreamSetWidthHeight");
+        }
+    }
+
+    log_n3("vsyncshim: ScreenStreamSetWidthHeight(w,h,?)=", a, b, c);
+
+    if (real_setwh)
+        real_setwh(a, b, c);
 }

@@ -142,3 +142,30 @@ libQtGui.so.4  导入    png_create_read_struct / png_get_IHDR / png_get_image_w
 **修复后实测**：图片卡片正常显示，其余卡片不受影响。
 
 详见 [docs/21-rcc-lessons.md](21-rcc-lessons.md)。工具：`tools/rcc_add.py`（含哈希排序与自检）。
+
+---
+
+## 问题 3 补充：水波纹的排查进展（2026-12-08）
+
+**用户补充的关键现象**：**只有纯色背景能看出来**，其余有内容的页面不明显。
+
+这个现象**基本排除"视频压缩噪声"**（压缩噪声在有纹理处更明显），
+指向**显示链路本身**（面板位深/抖动、LVDS、扫描时序）。
+
+**已确认的数据**：
+- 面板 1920×720，32bpp，stride 7680，刷新 34.07Hz（原厂）
+- 流库收到的目标分辨率：`ScreenStreamSetWidthHeight(ctx, 1920, 720)` = 面板原生，**无放大**
+- `arkdata` 启动日志：`dithering:0`（抖动关闭）
+
+**排查受阻的一点**：读 `/dev/fb4` 得到的是**垃圾数据**——
+`arkapi_set_fb_addr` 把显示层指向了解码器的 `/dev/mem` 外部缓冲，
+画面不在 fb 的 smem 里，所以无法用 `cat /dev/fb>4` 抓到 CarPlay 画面。
+
+**下一步（用盒子自己的 UI 渲染做对照，绕开 CarPlay）**：
+把壁纸换成纯色 PNG（`/data/msncfg/user_wallpaper.png` + `Setting.config` 的 `Wallpaper=`），
+重启后观察主界面背景的纯色区域：
+- **纯色也有波纹** → 显示链路问题（面板/LVDS/抖动），与 CarPlay 无关
+- **纯色干净** → 回到 CarPlay 流的方向再查
+
+（该测试已配置好但**尚未观察**；且 U 盘留在机器上导致开机走了升级流程，
+`/data` 可能被重置，测试需重新配置。）

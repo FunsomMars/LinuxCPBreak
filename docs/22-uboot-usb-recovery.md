@@ -150,3 +150,41 @@ fatload usb 0:1 <addr> rootfs.img <bytes> <pos>
 | 3 | U-Boot 的 `help` 列表里 **没有串口传输命令**，所以 U 盘是唯一外部数据源，必须确保它能读 |
 | 4 | `bootnand` ≠ `run nandboot`，缺 bootargs 时内核"看起来启动了"其实完全静默 |
 | 5 | 串口是唯一可靠的诊断通道：**卡 logo 时先接串口看死在哪一步**，不要猜 |
+
+---
+
+## 八、重要更正与补充（2026-12-08 晚）
+
+### 8.1 更正：USB 存储在 Linux 下是可用的
+
+之前的判断"内核没编译 USB 存储驱动"是**错的**。依据不足：
+- 只查了 `/lib/modules/.../usb/`（只有 gadget、musb）→ 但该驱动**内建在 zImage 里**，不是模块
+- `/sys/class/scsi_host` 为空 → 这只是**当下没有存储设备挂载**，不代表不支持
+
+**反证**：用户实测，双分区 U 盘上的 FAT32 分区能被正常读取并显示图片。
+→ USB 存储可用。
+
+### 8.2 更正：U 盘可能导致开机走升级流程
+
+**实测**：U 盘留在盒子上直接启动时，**盒子进入了升级路径**（不是正常启动）。
+
+结合厂商文档（`ARKSDLDR.bin` 先拷）可推断：**单分区 FAT32 + 根目录含 `ARKSDLDR.bin` + 完整升级文件**
+会让引导器识别为"升级盘"，上电即开始刷机。
+
+这与早期"bootloader 不扫描 U 盘"的结论不同——早期测试时 U 盘是**双分区（FAT32+NTFS）**，
+引导器读不出介质（`MEDIUM NOT PRESENT`），自然也没法触发升级。
+**所以"不扫描"其实是"读不到"**，结论需按 U 盘格式区分。
+
+**实务提醒**：
+- 要做正常启动时，**务必拔掉刷机 U 盘**
+- 只有想刷机时才插上，插上就可能自动进入升级
+
+### 8.3 顺带：CarPlay USB 口的模式
+
+```
+/sys/devices/platform/musb-ark1680.1/musb-hdrc.1/mode = a_host      ← WiFi（正常）
+/sys/devices/platform/musb-ark1680.0/musb-hdrc.0/mode = UNDEFINED   ← CarPlay 口
+```
+CarPlay 口在无手机时可能是 `UNDEFINED`（不枚举任何 USB 设备）。
+写 `a_host` 会报 `Invalid argument`，说明该状态由应用/驱动管理，不能用 sysfs 强行切换。
+→ 想验证 U 盘挂载，应在**应用已把口设为 host** 的时机（例如照片应用扫描时）进行。
