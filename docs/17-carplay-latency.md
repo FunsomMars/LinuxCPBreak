@@ -220,3 +220,40 @@ sha256: 6fc299a4dcedf2bb8f6f90c9c405d09a4e8fc30383ef31b0399cc94832df8ce8
 3. **性能**：等待 vsync 每帧最多多 1 个刷新周期（34Hz 下约 29ms）；
    若主观变"迟钝"过多，可配合 60fps（2:1 配拍）抵消
 4. **回滚**：执行 uninstall 脚本 + 重启，或直接 `VSYNCSHIM_OFF=1`
+
+### 8.5 实机部署记录（2026-12-08 19:40）
+
+**安装结果**：
+```
+/data/vsyncshim.so          7664 字节 (sha256 6e75a504...)
+/usr/bin/carplay            393 字节  → 包装脚本
+/usr/bin/carplay.real       688636 字节 → 原二进制（备份）
+```
+
+**预检**（硬性前置，不通过则中止且不动 carplay）：
+```
+LD_PRELOAD=/data/vsyncshim.so sh -c 'echo __PRELOAD_OK__'
+→ __PRELOAD_OK__，无任何 GLIBC 报错
+```
+注：盒子上没有 `/bin/true`（busybox 极简），预检用 `sh -c`。
+
+**运行验证**（kill 旧进程后自动被 MsnCoreApp 拉起）：
+```
+ps → 1006 root  /usr/bin/carplay.real      ← 说明 wrapper 执行并 exec 了真身
+/tmp/vsyncshim.log →
+  vsyncshim: loaded, vsync-before-flip enabled
+  vsyncshim: flips=1                        ← arkapi_show_fb 已被拦截
+```
+观察 20 秒进程稳定、无异常。
+
+**待验证（需连手机）**：CarPlay 里左右快速滑动，看撕裂是否消失；
+日志里 `flips=` 应持续递增（每 300 次记录一次）。
+
+### 8.6 回滚方式（从轻到重）
+
+| 手段 | 命令 | 效果 |
+|---|---|---|
+| 软关闭 | `rm /data/vsyncshim.so` 后重启 carplay | wrapper 检测不到 shim → 直接透传，等于没装 |
+| 单进程关闭 | 启动时 `VSYNCSHIM_OFF=1` | 垫片加载但不等待 |
+| 完整回滚 | `sh uninstall-vsyncshim.sh` | 恢复原二进制 + 删 shim |
+| 极端情况 | 串口 → U-Boot → `init=/bin/sh` → 手动修复 | WiFi 也失效时 |

@@ -69,7 +69,17 @@ static void shim_init(void)
 {
     const char *off;
 
+    /* 首选 RTLD_NEXT（调用者是 libScreenStream/libarkadapt，真正的实现在 libarkcmn） */
     g_real_show = (show_fb_t)dlsym(RTLD_NEXT, "arkapi_show_fb");
+
+    /* 兜底：某些情况下 RTLD_NEXT 找不到，显式加载 libarkcmn 再取一次 */
+    if (!g_real_show) {
+        void *h = dlopen("libarkcmn.so", RTLD_LAZY);
+        if (!h) h = dlopen("/usr/lib/libarkcmn.so", RTLD_LAZY);
+        if (h) g_real_show = (show_fb_t)dlsym(h, "arkapi_show_fb");
+        if (g_real_show)
+            log_line("vsyncshim: resolved via dlopen(libarkcmn.so)\n");
+    }
     off = getenv("VSYNCSHIM_OFF");
     g_disabled = (off && off[0] == '1') ? 1 : 0;
 
