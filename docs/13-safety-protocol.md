@@ -109,3 +109,18 @@ LD_PRELOAD=/data/xxx.so exec /usr/bin/MsnCoreApp "$@"
 
 > **在一台只能靠"网络服务"访问的设备上，改"拉起网络服务的启动脚本"，等于把唯一的钥匙锁进屋里。**
 > 要么先配好 UART（物理钥匙），要么别动启动脚本。
+
+---
+
+## 新增红线（2026-12-08）：刷机前必须校验 U 盘
+
+**事故**：U 盘上 `zImage` 拷贝损坏（大小一致、内容不同）→ 刷进内核分区 →
+`Compressed data violation -- System halted` → 开机卡 logo。
+
+**强制流程**：
+1. U 盘 **单分区 FAT32**（MBR；不要 NTFS/exFAT 混排，U-Boot 读不出介质）
+2. 先拷 `ARKSDLDR.bin`，再拷其余文件
+3. **`shasum -a 256 -c SHA256SUMS` 全部 OK 才允许刷机**
+4. 刷机全程接串口，出问题立刻能看到死在哪一步
+
+救援流程见 [docs/22-uboot-usb-recovery.md](22-uboot-usb-recovery.md)。
