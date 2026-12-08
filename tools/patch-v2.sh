@@ -37,6 +37,20 @@ echo "    生效配置:"
 grep -vE '^[[:space:]]*#|^[[:space:]]*$' etc/ts.conf | sed 's/^/      /'
 echo "    原厂备份: etc/ts.conf.vendor"
 
+# ---------- 1.5) 启动器：补"图片"卡片背景图 ----------
+echo "--- [1.5] 启动器资源包：补图片卡片"
+RCC=msnprofile/resources/Launcher-Box-C212-1024x600.rcc
+if [ -f "$RCC" ] && [ -f /patch/rcc_add.py ] && [ -f /patch/assets/phote_di_n.png ]; then
+    python3 /patch/rcc_add.py "$RCC" /tmp/launcher_new.rcc \
+        "phote_di_n.png=/patch/assets/phote_di_n.png" \
+        "phote_di_h.png=/patch/assets/phote_di_h.png"
+    cp /tmp/launcher_new.rcc "$RCC"
+    chmod 755 "$RCC"
+    echo "    已注入 phote_di_n.png / phote_di_h.png"
+else
+    echo "    !! 缺少 rcc_add.py 或 assets/phote_di_*.png，跳过（图片卡片将无背景）"
+fi
+
 # ---------- 2) 音频默认值 ----------
 echo "--- [2/3] /msnprofile/FactoryConfig.ini 音频默认值"
 TPL=msnprofile/FactoryConfig.ini

@@ -204,3 +204,53 @@ tftp 上传工具、控制台 TX（孔1）。
 3. 抓 MCU 协议（ttyHS0 LD_PRELOAD 旁路，用正确工具链编译或 raw syscall）
 4. 试 `EnableECLink=1`（亿连）找卖家要 ICCOA 固件
 5. MCU 数据有趣功能（车速 HUD、行程记录、空调联动）
+
+---
+
+## 存储空间（RAM / ROM）速查
+
+### RAM（DDR3）
+| 项 | 值 |
+|---|---|
+| 颗粒 | 三星 `DDR3_128MX16`（2Gb = **256MB**）|
+| 内核可见 | **176MB**（bootargs `mem=180M`，其余留给硬件/保留区）|
+| 用途 | 系统 + Qt UI + 解码缓冲；`/tmp` 是 tmpfs（占 RAM，重启清空）|
+
+### ROM（NAND Flash）
+| 项 | 值 |
+|---|---|
+| 颗粒 | Spansion `S34ML01G200TF100`（1Gb = **128MB**，TSOP-48，载板背面）|
+| 参数 | 128KB 块 / 2KB 页 / ECC 13bit |
+
+**分区表（mtdparts，合计约 124.4MB）**
+
+| mtd | 大小 | 名称 | 说明 |
+|---|---|---|---|
+| 0 | 128K | S-Loader | 一级引导 |
+| 1 | 512K | U-boot | |
+| 2 | 512K | U-boot_back | 备份 |
+| 3 | 256K | U-boot-Env | 环境变量（可写）|
+| 4 | 256K | arkdata | 屏幕/接口参数 |
+| 5 | 4M | kernel | zImage |
+| 6 | **106M** | rootfs | UBI 卷 `rootfs`，autoresize，**只读挂载** |
+| 7 | **6M** | userdata | UBI 卷 `ubi1_0` → `/data`，可写 |
+| 8 | 512K | bootlogo | |
+| 9 | 3M | bootanimation | |
+| 10 | 3M | reversingtrack | 倒车轨迹 |
+| 11 | 256K | Unicode | 字库 |
+
+### 实际可用空间（实测）
+| 挂载点 | 容量 | 说明 |
+|---|---|---|
+| `/`（rootfs）| 106MiB 分区，内容 92.3MiB → **约 13.5MiB 空闲** | 默认只读，`mount -o remount,rw /` 后可写 |
+| `/data` | **仅 2.9MiB**（6MiB 分区经 UBI 开销/坏块预留后）| 可写，放配置/日志 |
+| `/tmp` | tmpfs（占 RAM，重启清空）| **临时大文件应该放这里** |
+
+### ⚠️ 踩过的坑：/data 太小
+传 1.2MB 的资源包时出现 `tftp: write error`——因为 `/data` 只有 2.9MB，
+再放一份备份就满了。
+
+**正确做法**
+1. **下载/暂存一律放 `/tmp`**（RAM 盘，不占 NAND）
+2. 目标文件直接写 `/msnprofile/resources/`（rootfs，13.5MB 空间足够）
+3. 备份可选：`/data` 只留一份，或干脆不留（原版可从 `out/usb/rootfs.img` 提取）

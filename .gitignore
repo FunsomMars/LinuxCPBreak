@@ -53,3 +53,4 @@ crops/
 !testimg/*.png
 !gpio_pinout.png
 !wallpaper/*.jpg
+!tools/assets/*.png

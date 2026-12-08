@@ -93,16 +93,44 @@ def build(base_path, out_path, photo_art_path, bt_source, photo_cands, bt_cands,
                 content = art_bytes("bt_di" + suffix, color)
                 added.append((nm, content))
 
+    # ---- 收集 launcher 的子节点，并记录各自的名字哈希 ----
+    first_child = nodes[1][3]
+    child_count = nodes[1][2]
+    name_hash = {}
+    i = src["name_off"]
+    while i < src["tree_off"]:
+        ln = struct.unpack(">H", src["raw"][i:i+2])[0]
+        hh = struct.unpack(">I", src["raw"][i+2:i+6])[0]
+        name_hash[i - src["name_off"]] = hh
+        i += 6 + ln * 2
+
+    children = []
+    for k in range(first_child, first_child + child_count):
+        no, fl, cnt, off = nodes[k]
+        children.append([no, fl, cnt, off, name_hash.get(no, 0)])
+
+    # ---- 新资源：数据追加 + 名字追加，先收集 ----
+    new_children = []
     for nm, content in added:
         off = len(data)
         data += struct.pack(">I", len(content)) + content
         rel = len(names)
-        nb = nm[:-4]
-        names += struct.pack(">HI", len(nb), qt_hash(nb)) + nb.encode("utf-16-be")
-        nodes.append([rel, 0, 1, off])
-        print(f"  + {nm:28s} {len(content):>7d}B")
+        nb = nm                      # 注意：资源名必须带扩展名（原版就是 xxx_di_n.png）
+        hh = qt_hash(nb)
+        names += struct.pack(">HI", len(nb), hh) + nb.encode("utf-16-be")
+        new_children.append([rel, 0, 1, off, hh])
+        print(f"  + {nm:28s} {len(content):>7d}B  hash={hh:#010x}")
 
-    nodes[1][2] += len(added)
+    # ---- 关键：按名字哈希升序合并（Qt 用二分查找，顺序不能破坏）----
+    merged = children + new_children
+    merged.sort(key=lambda x: x[4])
+
+    nodes = [nodes[0], nodes[1]]          # root + launcher
+    nodes[1][2] = len(merged)             # 更新 childCount
+    nodes[1][3] = 2                       # 子节点从索引 2 开始
+    for no, fl, cnt, off, hh in merged:
+        nodes.append([no, fl, cnt, off])
+
     tree = bytearray()
     for no, fl, cnt, off in nodes:
         tree += struct.pack(">IHII", no, fl, cnt, off)
