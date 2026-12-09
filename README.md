@@ -222,6 +222,7 @@ docs/19-release-v2.md         ★ 镜像 V2 发布（触摸延迟+音频默认�
 docs/20-next-session-plan.md  ★ 下次上机调试方案（卡片背景+版本号，套件在 out/fix-kit/）
 docs/21-rcc-lessons.md        ★ Qt rcc 资源包踩坑记录（哈希排序/名字扩展名）
 docs/22-uboot-usb-recovery.md ★ U-Boot + U 盘救援（内核分区损坏，含完整命令）
+docs/23-release-v4.md         ★ 镜像 V4 发布（vsync 垫片消除撕裂，逐文件变更清单）
 tools/vsyncshim.c            去掉撕裂的 vsync 垫片（含兼容 glibc 2.27 的编译方法）
 tools/build_image.sh        解包→打补丁→重打包（容器内 root 执行，带自检）
 tools/patch-honda-debug.sh  植入 telnetd / shellsrv / ftpd 的补丁
