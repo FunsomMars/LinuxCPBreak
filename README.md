@@ -244,6 +244,50 @@ reference/c211-volvo/       我从官方包里摘出来的关键小文件（对�
 
 ---
 
+## 7.5 媒体文件格式速查（U 盘）
+
+> 这些规则是**实测**得出的，不是猜的。图片部分尤其重要：**扫描器列表里有 PNG，但固件没有 PNG 插件。**
+
+### 图片
+
+| 格式 | 可用 | 说明 |
+|---|---|---|
+| **JPG / JPEG** | ✅ | `libqjpeg.so` |
+| **BMP** | ✅ **无损** | Qt 内建；做画质测试优先用它 |
+| **GIF** | ✅ | `libqgif.so` |
+| **ICO** | ✅ | `libqico.so` |
+| **PNG** | ❌ **不支持** | `/usr/local/Qt4.7.4/plugins/imageformats/` 里没有 `libqpng.so` |
+
+- 扩展名**大小写都行**（实测 `photo_like_640.jpg` 小写正常显示）
+- 文件名格式不限，不需要特殊命名
+
+### 音乐
+
+扫描器接受：`MP2 MP3 WMA M4A FLAC APE OGG AC3 AAC WAV AMR RA AU MMF`
+
+实际播放器是 `/usr/bin/mplayer`（内置 FFmpeg + `libmfc` 硬件解码），实测支持
+**MP3 / AAC(M4A) / FLAC / WAV / OGG-Vorbis / Opus / WMA / APE / Musepack / TTA**。
+
+**推荐**：`.mp3` `.flac` `.m4a` `.wav` `.ogg`
+（`RA`/`AMR`/`MMF`/`AU` 虽在扫描列表里，但 FFmpeg 支持有限，不建议用）
+
+### 视频
+
+扫描器接受：`AVI MP4 MPG M4V MKV 3GP ASF MOV MPEG VOB TS WMV RM RMVB DIVX FLV OGM DAT`
+
+播放器（同上，FFmpeg + 硬件解码）实际支持：**H.264 / HEVC / VP8**，
+容器 **MP4 / MKV / AVI / MOV / TS / Ogg / ASF**。
+
+**推荐**：`.mp4`（H.264）`.mkv` `.avi` `.mov`
+（`RMVB` 是 RealVideo，FFmpeg 支持不完整，不建议）
+
+### 一条硬规则
+
+**U 盘刷机包的文件名必须小写**（`zImage`、`rootfs.img`、`update`、`ARKSDLDR.bin`），
+引导器按小写名字查找；而**媒体文件的扩展名大小写无所谓**。两者别混。
+
+---
+
 ## 8. 仓库约定（Git）
 
 **只提交代码、文档、文本配置。** 镜像包与二进制不入库，可用脚本重新生成。
