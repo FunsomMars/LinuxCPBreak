@@ -163,3 +163,83 @@ void ScreenStreamSetWidthHeight(int a, int b, int c)
     if (real_setwh)
         real_setwh(a, b, c);
 }
+
+/* ------------------------------------------------------------------
+ * 诊断用：dump 前几帧的压缩码流，用于解析 H.264 SPS 得到真实编码分辨率
+ *   PushFrame(buf, len) —— libScreenStream.so 导出
+ *   只在启动初期 dump 前 3 帧，每帧最多 512 字节，写 /tmp/frame_N.hex
+ * ------------------------------------------------------------------ */
+typedef int (*pushframe_t)(void *, int);
+
+static void dump_hex(const char *path, const unsigned char *p, int n)
+{
+    static const char hx[] = "0123456789abcdef";
+    char out[1200];
+    int i, o = 0;
+    if (n > 512) n = 512;
+    for (i = 0; i < n && o < (int)sizeof(out) - 3; i++) {
+        out[o++] = hx[(p[i] >> 4) & 0xF];
+        out[o++] = hx[p[i] & 0xF];
+    }
+    out[o++] = '\n';
+    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) { write(fd, out, o); close(fd); }
+}
+
+int PushFrame(void *buf, int len)
+{
+    static pushframe_t real_push = 0;
+    static int frames = 0;
+
+    if (!g_ready)
+        shim_init();
+
+    if (!real_push) {
+        real_push = (pushframe_t)dlsym(RTLD_NEXT, "PushFrame");
+        if (!real_push) {
+            void *h = dlopen("libScreenStream.so", RTLD_LAZY);
+            if (!h) h = dlopen("/usr/lib/libScreenStream.so", RTLD_LAZY);
+            if (h) real_push = (pushframe_t)dlsym(h, "PushFrame");
+        }
+    }
+
+    if (frames < 3 && buf && len > 0) {
+        char path[32] = "/tmp/frame_0.hex";
+        path[11] = (char)('0' + frames);
+        dump_hex(path, (const unsigned char *)buf, len);
+        log_n3("vsyncshim: PushFrame#", frames, len, 0);
+        frames++;
+    }
+
+    return real_push ? real_push(buf, len) : 0;
+}
+
+/* ------------------------------------------------------------------
+ * 诊断用：抓 AVCC extradata（里面含 SPS/PPS，可解出编码分辨率）
+ *   ScreenStreamSetAVCC(ctx?, data, len) —— 实参 r1=data, r2=len
+ * ------------------------------------------------------------------ */
+typedef int (*setavcc_t)(void *, void *, int);
+
+int ScreenStreamSetAVCC(void *a, void *data, int len)
+{
+    static setavcc_t real_setavcc = 0;
+
+    if (!g_ready)
+        shim_init();
+
+    if (!real_setavcc) {
+        real_setavcc = (setavcc_t)dlsym(RTLD_NEXT, "ScreenStreamSetAVCC");
+        if (!real_setavcc) {
+            void *h = dlopen("libScreenStream.so", RTLD_LAZY);
+            if (!h) h = dlopen("/usr/lib/libScreenStream.so", RTLD_LAZY);
+            if (h) real_setavcc = (setavcc_t)dlsym(h, "ScreenStreamSetAVCC");
+        }
+    }
+
+    if (data && len > 0) {
+        dump_hex("/tmp/avcc.hex", (const unsigned char *)data, len);
+        log_n3("vsyncshim: AVCC(len,?,?)=", len, 0, 0);
+    }
+
+    return real_setavcc ? real_setavcc(a, data, len) : 0;
+}
