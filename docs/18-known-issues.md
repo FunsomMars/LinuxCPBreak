@@ -273,3 +273,62 @@ mv tmp_a A.PNG
 ### 生成素材时的约定
 
 以后为 U 盘生成的测试图/音频/视频，**直接用大写扩展名命名**，不要再事后改名。
+
+### 问题 6 续：运行期诊断方案（待上车执行）
+
+大写扩展名改完后仍然列不出，说明还有别的条件。已排除/确认的：
+
+| 检查 | 结论 |
+|---|---|
+| U 盘挂载 | 正常：`/dev/sda1 → /media/udisk/p1`（vfat, rw）|
+| 盒子能看到文件 | 正常（`ls` 有文件）|
+| 扫描器是否递归子目录 | **会递归**（`scannerFiles` 内部自调用一次）|
+| 扩展名正则 | 由大写格式串拼成（`JPG$|BMP$|...`），大小写敏感性尚未 100% 确认 |
+| 工厂开关 | FactoryConfig 里没有媒体扫描开关 |
+| mdev/rcS 挂载脚本 | 没有；U 盘由应用自己挂载 |
+
+**结论**：必须看运行期它到底打开了哪些目录/文件。为此备好了只读日志垫片。
+
+#### 工具（已编译，均只要求 GLIBC_2.4）
+
+| 文件 | 作用 |
+|---|---|
+| `tools/msnlog.c` → `tools/msnlog-armhf.so`（7,952 B）| 拦截 `open/opendir/access/stat/lstat`，只记录含 `/media`、`/udisk`、`/msncfg` 的路径到 `/tmp/msnlog.txt` |
+| `tools/msncoreapp-wrapper.sh` | 把 `MsnCoreApp` 换成包装脚本（原程序改名 `MsnCoreApp.real`），只对该进程注入垫片；**垫片加载失败会自动透传** |
+
+#### 上车部署步骤
+
+```sh
+# 1) 装垫片与包装脚本（rootfs 需临时可写）
+mount -o remount,rw /
+# tftp 传两个文件到 /tmp 后：
+cp /tmp/msnlog.so       /usr/lib/msnlog.so && chmod 755 /usr/lib/msnlog.so
+cp /tmp/MsnCoreApp      /usr/bin/MsnCoreApp.real   # 先备份原程序（若不存在）
+cp /tmp/msncoreapp-wrapper.sh /usr/bin/MsnCoreApp && chmod 755 /usr/bin/MsnCoreApp
+sync
+
+# 2) 预检（必须通过）
+LD_PRELOAD=/usr/lib/msnlog.so sh -c 'exit 0' && echo OK
+
+# 3) 重启，然后插 U 盘、打开图片卡片
+rm -f /tmp/msnlog.txt
+
+# 4) 取回日志
+cat /tmp/msnlog.txt        # 或 tftp 拉回
+```
+
+#### 判读
+
+| 日志表现 | 结论 |
+|---|---|
+| 只出现 `opendir(/media/udisk/p1)` 但没有对具体文件的 `stat/open` | 扫描器读到了目录但把文件全过滤掉了 → 看过滤条件（扩展名/大小/类型）|
+| 出现 `opendir(/media/udisk)` 而没有进 `p1` | 扫描根路径不对 → 需要把分区挂到扫描根 |
+| 完全没有 `/media` 相关记录 | 扫描任务压根没被触发（挂载事件/线程问题）|
+| 有 `open(...PNG)` 但 DB 仍 0 行 | 数据库写入失败（/data 空间或权限）|
+
+#### 回滚
+
+```sh
+cp /usr/bin/MsnCoreApp.real /usr/bin/MsnCoreApp
+rm -f /usr/lib/msnlog.so
+```
