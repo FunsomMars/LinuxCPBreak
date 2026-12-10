@@ -1,0 +1,60 @@
+0 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=01000000070000000700000082740c0000003a0028005c0064002b0029002400
+1 QRegExp ctor: pattern=[??^flip=([\w,]] cs=1 syntax=0 hex=010000000f0000000f000000aa3b0d0020535e0066006c00690070003d002800
+2 QRegExp ctor: pattern=[??width=?(\] cs=1 syntax=0 hex=010000000c0000000c000000e2250d002075770069006400740068003d003f00
+3 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000d0000000d000000e247150000006800650069006700680074003d00
+4 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000e0000000e000000fa57150000006c00610079006500720069006400
+5 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000e0000000e0000007a68150000006d006d0057006900640074006800
+6 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000f0000000f000000127d150000006d006d0048006500690067006800
+7 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000c0000000c0000004296150000006200670063006f006c006f007200
+8 QRegExp ctor: pattern=[??:screen=(\d+] cs=1 syntax=0 hex=010000000f0000000f000000baa2150000ea3a00730063007200650065006e00
+9 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000f0000000f00000062a0150000005c00620073006300720065006500
+10 indexIn: input=[?] -> -1
+11 indexIn: input=[?] -> -1
+12 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=0100000014000000140000003258150000005e006a0069007400740065007200
+13 QRegExp ctor: pattern=[?W?\] cs=1 syntax=0 hex=010000000500000004000000ba08570040455c0064002b002400000000006400
+14 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000500000004000000429d0c0000005c0064002b002400000000006400
+15 QRegExp ctor: pattern=[?W?\] cs=1 syntax=0 hex=0100000005000000040000006a09570040455c0064002b002400000000006400
+16 QRegExp ctor: pattern=[?] cs=1 syntax=0 hex=010000000500000004000000429d0c0000005c0064002b002400000000006400
+17 QRegExp ctor: pattern=[?W?\] cs=1 syntax=0 hex=0100000005000000040000006a09570040455c0064002b002400000000006400
+18 QRegExp ctor: pattern=[?W] cs=1 syntax=0 hex=0100000007000000060000001a015700000028005c0064002b00290024000000
+19 indexIn: input=[?W?/dev/] -> -1
+20 QRegExp ctor: pattern=[?W?(\d] cs=1 syntax=0 hex=01000000070000000600000082085700606928005c0064002b00290024000000
+21 indexIn: input=[?W?/dev/s] -> 8
+22 open64(/data/msncfg/MusicFileList.sqlite, 0xa0042)
+23 open64(/data/msncfg/VideoFileList.sqlite, 0xa0042)
+24 open64(/data/msncfg/ImageFileList.sqlite, 0xa0042)
+25 open64(/data/msncfg/ImageFileList.sqlite-journal, 0xa0042)
+26 open64(/data/msncfg, 0x80000)
+27 open64(/data/msncfg/ImageFileList.sqlite-journal, 0xa0042)
+28 open64(/data/msncfg, 0x80000)
+29 open64(/data/msncfg/ImageFileList.sqlite-journal, 0xa0042)
+30 open64(/data/msncfg, 0x80000)
+31 QRegExp ctor: pattern=[??] cs=0 syntax=0 hex=01000000bf000000bf000000fa463e71000028004d005000320024007c004d00
+32 opendir(/media/udisk)
+33 readdir64_r(/media/udisk) -> p1
+34 readdir64_r(/media/udisk) -> p0
+35 opendir(/media/udisk/p0)
+36 opendir(/media/udisk/p1)
+37 open64(/data/msncfg/ImageFileList.sqlite, 0xa0042)
+38 open64(/data/msncfg/ImageFileList.sqlite, 0xa0042)
+39 open64(/data/msncfg/ImageFileList.sqlite, 0xa0042)
+40 readdir64_r(/media/udisk/p1) -> .Spotlight-V100
+41 readdir64_r(/media/udisk/p1) -> checker_640x480.png
+42 readdir64_r(/media/udisk/p1) -> .fseventsd
+43 readdir64_r(/media/udisk/p1) -> .Trashes
+44 readdir64_r(/media/udisk/p1) -> gradient_1920x720.png
+45 readdir64_r(/media/udisk/p1) -> photo_like_640.jpg
+46 readdir64_r(/media/udisk/p1) -> stripes_640x480.png
+47 readdir64_r(/media/udisk/p1) -> stripes_1920x720.png
+48 readdir64_r(/media/udisk/p1) -> ._checker_640x480.png
+49 readdir64_r(/media/udisk/p1) -> ._gradient_1920x720.png
+50 readdir64_r(/media/udisk/p1) -> ._photo_like_640.jpg
+51 readdir64_r(/media/udisk/p1) -> ._stripes_640x480.png
+52 readdir64_r(/media/udisk/p1) -> ._stripes_1920x720.png
+53 indexIn: input=[??] -> 0
+54 open64(/data/msncfg/ImageFileList.sqlite-journal, 0xa0042)
+55 open64(/data/msncfg, 0x80000)
+56 open64(/data/msncfg/ImageFileList.sqlite, 0xa0042)
+57 open64(/media/udisk/p1/photo_like_640.jpg, 0xa0000)
+58 open64(/media/udisk/p1/photo_like_640.jpg, 0xa0000)
+59 open64(/media/udisk/p1/photo_like_640.jpg, 0xa0000)

@@ -251,7 +251,41 @@ U 盘挂载正常（`/dev/sda1 → /media/udisk/p1`，盒子能看到文件）�
 
 所以 `photo.png`（小写）→ `suffix()="png"` ≠ `PNG` → **被过滤掉**。
 
-### 规则（重要，后续一律遵守）
+### ★ 更正（2026-12-10 晚）：真正的原因是「不支持 PNG」，与大小写无关
+
+运行时埋点（拦截 `open/opendir/readdir64_r/QRegExp`）实测：
+
+```
+readdir64_r(/media/udisk/p1) -> 1_flat_blue.png        ← 目录项读到了
+（之后没有任何 stat / 正则匹配 → 直接被丢弃，未入索引）
+```
+
+而把其中一张图复制成 `photo_like_640.jpg`（内容其实是 PNG）后，**只有它出现在图片应用里**。
+再查 Qt 插件目录：
+
+```
+/usr/local/Qt4.7.4/plugins/imageformats/
+    libqgif.so   libqico.so   libqjpeg.so       ← 没有 libqpng.so
+```
+
+**这个固件根本没打包 PNG 解码插件**，所以 `.png` 一律无法显示；
+Qt 内建支持的只有 BMP / PNM / XPM / XBM，插件提供 JPEG / GIF / ICO。
+
+### 规则（更正版，以此为准）
+
+| 格式 | 是否可用 | 依据 |
+|---|---|---|
+| **JPG / JPEG** | ✅ | `libqjpeg.so` |
+| **GIF** | ✅ | `libqgif.so` |
+| **ICO** | ✅ | `libqico.so` |
+| **BMP** | ✅ 且**无损** | Qt 内建 |
+| **PNG** | ❌ **不支持** | 缺 `libqpng.so` |
+
+→ 给这个车机准备图片：**用 JPG 或 BMP**；做无损对比测试用 **BMP**。
+→ 大小写**不影响**（`photo_like_640.jpg` 就是小写，正常显示）。
+
+### （已作废）旧结论：扩展名必须大写
+
 
 | 用途 | 扩展名写法 |
 |---|---|
