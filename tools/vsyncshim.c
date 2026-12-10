@@ -39,6 +39,8 @@ static show_fb_t g_real_show = 0;
 static int      g_ready     = 0;
 static int      g_disabled  = 0;
 static unsigned long g_calls = 0;
+static unsigned long g_bytes = 0;
+static int g_dumped = 0;
 
 static void log_line(const char *s)
 {
@@ -203,12 +205,52 @@ int PushFrame(void *buf, int len)
         }
     }
 
-    if (frames < 3 && buf && len > 0) {
-        char path[32] = "/tmp/frame_0.hex";
-        path[11] = (char)('0' + frames);
-        dump_hex(path, (const unsigned char *)buf, len);
-        log_n3("vsyncshim: PushFrame#", frames, len, 0);
+    if (buf && len > 0) {
+        /* 强制关键帧：存在 /data/kf 时调用 force_key_frame()（定义在 libcarplay.so） */
+        if (access("/data/kf", F_OK) == 0) {
+            typedef void (*kf_t)(void);
+            static kf_t kf = (kf_t)-1;
+            if (kf == (kf_t)-1) {
+                kf = (kf_t)dlsym(RTLD_DEFAULT, "force_key_frame");
+                if (!kf) {
+                    void *h = dlopen("libcarplay.so", RTLD_LAZY);
+                    if (h) kf = (kf_t)dlsym(h, "force_key_frame");
+                }
+            }
+            if (kf && kf != (kf_t)-1) {
+                kf();
+                log_n3("vsyncshim: force_key_frame called, frame=", frames, 0, 0);
+            } else {
+                log_line("vsyncshim: force_key_frame NOT found\n");
+            }
+            unlink("/data/kf");
+        }
+
+        /* 按需抓帧：存在 /data/dump_on 时抓取，最多 80 帧 */
+        if (access("/data/dump_on", F_OK) == 0 && g_dumped < 80) {
+            char path[32] = "/tmp/frame_0.hex";
+            path[11] = (char)('0' + (frames < 10 ? frames : 9));
+            dump_hex(path, (const unsigned char *)buf, len);
+            /* 同时写完整二进制（用于在 PC 上解码验证画质） */
+            char bpath[40] = "/tmp/full_00.bin";
+            bpath[10] = (char)('0' + (g_dumped / 10) % 10);
+            bpath[11] = (char)('0' + g_dumped % 10);
+            g_dumped++;
+            int fd = open(bpath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+            if (fd >= 0) {
+                int left = (len > 200000) ? 200000 : len;
+                write(fd, buf, left);
+                close(fd);
+            }
+            log_n3("vsyncshim: PushFrame#", frames, len, 0);
+        }
         frames++;
+        g_bytes += (unsigned)len;
+        /* 每 60 帧统计一次码率（假设 30fps → 约 2 秒窗口） */
+        if ((frames % 60) == 0) {
+            log_n3("vsyncshim: frames=", frames, (long)(g_bytes / 1024), 0);
+            g_bytes = 0;
+        }
     }
 
     return real_push ? real_push(buf, len) : 0;

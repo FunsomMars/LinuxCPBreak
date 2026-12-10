@@ -226,3 +226,50 @@ dithering=1
 - `PushFrame` → dump 前 3 帧码流
 
 下次想确认编码参数，直接 `cat /tmp/avcc.hex` 解析即可，无需重新部署。
+
+---
+
+## 问题 6：图片/音乐/视频应用读不到 U 盘文件（关键：扩展名必须大写）
+
+### 现象
+
+U 盘挂载正常（`/dev/sda1 → /media/udisk/p1`，盒子能看到文件），
+但图片应用里**是空的**，索引库 `/data/msncfg/ImageFileList.sqlite` **0 条记录**。
+
+### 根因（反汇编实证）
+
+`MsnCoreApp` 的 `MediaFileScanner::getFilterPattern(MediaFileType)` 用一组**大写**扩展名
+拼成正则，交给 `QRegExp` 去匹配 `QFileInfo::suffix()`：
+
+```
+正则形如:  JPG$|BMP$|JPEG$|PNG$|GIF$        （分隔符 "$|"，末尾追加 "$"）
+音乐: MP2 MP3 WMA M4A FLAC APE OGG AC3 AAC WAV AMR RA AU MMF
+视频: AVI MP4 MPG M4V MKV 3GP ASF MOV MPEG VOB TS WMV RM RMVB DIVX FLV OGM DAT
+```
+
+`QRegExp` **默认区分大小写**，且模式带 `$` 锚点 → 扩展名必须**全大写且完全匹配**。
+
+所以 `photo.png`（小写）→ `suffix()="png"` ≠ `PNG` → **被过滤掉**。
+
+### 规则（重要，后续一律遵守）
+
+| 用途 | 扩展名写法 |
+|---|---|
+| **U 盘里的媒体文件**（图片/音乐/视频）| **必须大写**：`.PNG` `.JPG` `.JPEG` `.BMP` `.GIF` / `.MP3` `.FLAC` … / `.MP4` `.MKV` … |
+| **U 盘刷机包**（`zImage` `rootfs.img` `update` `ARKSDLDR.bin` …）| **必须小写**（引导器按小写文件名查找）|
+
+两者规则相反，容易混，注意区分。
+
+### 另一个坑：vfat 改大小写是空操作
+
+vfat 大小写不敏感，"把 `a.png` 改名成 `A.PNG`" 会返回成功但**名字不变**。
+必须先改成临时名，再改成目标名：
+
+```sh
+mv a.png tmp_a
+mv tmp_a A.PNG
+```
+
+### 生成素材时的约定
+
+以后为 U 盘生成的测试图/音频/视频，**直接用大写扩展名命名**，不要再事后改名。
