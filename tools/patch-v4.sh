@@ -41,4 +41,18 @@ fi
 [ -s usr/bin/carplay.real ] || { echo "!! carplay.real 为空"; exit 1; }
 echo "  carplay      = $(wc -c < usr/bin/carplay) 字节 (脚本)"
 echo "  carplay.real = $(wc -c < usr/bin/carplay.real) 字节"
+
+# --- CarLife / OPPO互联 进程同样需要 vsync 垫片 ---
+if [ -f usr/bin/msncarlife ]; then
+    if [ ! -f usr/bin/msncarlife.real ]; then
+        cp usr/bin/msncarlife usr/bin/msncarlife.real
+        chmod 755 usr/bin/msncarlife.real
+        echo "  原 msncarlife → usr/bin/msncarlife.real"
+    fi
+    cp /patch/msncarlife-wrapper.sh usr/bin/msncarlife
+    chmod 755 usr/bin/msncarlife
+    sh -n usr/bin/msncarlife || { echo "!! msncarlife wrapper 语法错误"; exit 1; }
+    echo "  msncarlife = $(wc -c < usr/bin/msncarlife) 字节 (脚本)"
+fi
+
 echo "########## v4 补丁完成 ##########"
