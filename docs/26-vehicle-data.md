@@ -117,3 +117,57 @@ reboot
 | **一次只验证一个假设** | 多个垫片叠加时无法定位问题 |
 | **装完先确认 UI 正常** | 再决定是否继续采集 |
 | **随时可回滚** | `MsnCoreApp.real` 备份 + `rm /usr/lib/mculog.so` |
+
+---
+
+## 五、2026-12-13 上车实测：注入方案彻底否决
+
+### 1. 关键发现：任何注入都会触发 "demo software"
+
+| 实验 | 垫片类型 | 结果 |
+|---|---|---|
+| 第一次 | 拦 `open/read/write` + 各类钩子 | 屏幕右下角出现 **demo software**，触摸失灵 |
+| 第二次 | **只拦一个函数** `MCUAdapter::onParentRecvMcuProtocol` | 开机正常，**开门后再次出现 demo software** |
+| 对照 | **不装任何垫片**，开门 | **完全正常，水印不出现** |
+
+**结论**：只要对 `MsnCoreApp` 设置 `LD_PRELOAD`，就会被授权/完整性校验检测到并进入降级状态
+（demo software 水印 + 触摸失效）。**与钩子多少无关，与"注入了"有关。**
+
+→ **"往主程序注入垫片"这条路彻底否决。**
+
+### 2. 其它软件路径的排查结果
+
+| 方案 | 结论 |
+|---|---|
+| 读应用写的状态文件 | ❌ 应用只写 `/tmp/mcu_version`（MCU 固件版本），无车辆状态文件 |
+| 厂商调试标志 `/data/mcudebug_flag`、`/data/mcudebug_flag_msn` | **实测建了没产生任何日志文件**（应为只输出到 console/串口，我们读不到）|
+| 第二个进程直接读 `/dev/ttyHS0` | ❌ 串口独占，会抢走应用的字节 |
+| DBus 车辆服务 | ❌ 只有 `com.masnuo.carlife` / `com.arkmicro.carplay`（投影用）|
+| SocketCAN / CAN 设备节点 | ❌ 内核没有 CAN 支持 |
+
+### 3. MCU 身份信息（顺带拿到）
+
+```
+/tmp/mcu_version     : HONDA23 0112 BT172   （MCU 固件）
+/tmp/msn_mcu_version : V5.0.7               （MCU 协议版本）
+/tmp/msn_mcu_uuid    : D578ED15             （MCU UUID）
+```
+对应帧：`FA 08 13 32 06 "V5.0.7"`、`FA 07 13 33 04 D5 78 ED 15`
+
+### 4. 还剩的两条路
+
+| 方案 | 风险 | 说明 |
+|---|---|---|
+| **串口 MITM**（把 `/dev/ttyHS0` 换成 pty，跑代理转发+记录）| **高** | 能拿到全部 MCU 收发，甚至能主动发命令；但代理一旦异常，**触摸和 ACC 关机检测都会失效**（可能导致熄火不断电、电瓶亏电）|
+| **外接 CAN/OBD 适配器**（硬件）| 低 | 最稳，能拿到全部车辆 CAN 信号，且不影响盒子原功能 |
+
+**建议**：要真正做车辆数据应用，走硬件 CAN 方案；盒子自身的 MCU 通道不建议动。
+
+---
+
+## 六、当前状态（2026-12-13）
+
+- `MsnCoreApp` 已还原为原版（663,860 B），无任何垫片
+- `/usr/lib/mculog.so`、`/data/mcudebug_flag*` 均已删除
+- 屏幕、触摸、CarPlay/CarLife 全部正常
+- V6 镜像（V3.26.0）：CarPlay + CarLife 均有 vsync 同步，`dithering=1`
