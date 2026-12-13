@@ -171,3 +171,74 @@ reboot
 - `/usr/lib/mculog.so`、`/data/mcudebug_flag*` 均已删除
 - 屏幕、触摸、CarPlay/CarLife 全部正常
 - V6 镜像（V3.26.0）：CarPlay + CarLife 均有 vsync 同步，`dithering=1`
+
+---
+
+## 七、空调/车门弹窗的数据来源与可获取信号清单（静态分析）
+
+### 1. 完整链路
+
+```
+车辆 CAN
+   │
+   ▼
+APM32 MCU（固件 HONDA23 0112）—— 负责读 CAN、解析成"状态帧"
+   │  ttyHS0  115200 8N1
+   ▼
+MsnCoreApp
+   │
+   ├─ libMcuCenter：MCUAdapter 系列（帧解析、分发）
+   │      ├─ sub 0x24 → AirConditionDlg::setAirConditionEnable()
+   │      ├─ sub 0x21 / 0xD1 → QBitArray 位图 → 车门/灯光状态
+   │      └─ sub 0x22/0x23/0x33 → MsnEvent 派发
+   │
+   └─ libMsnCommons：AirConditionDlg（空调弹窗）、车门图形
+```
+
+**结论**：盒子**自己不读 CAN**，它只是 MCU 的"显示端"。
+
+### 2. 空调弹窗用到的字段（`AirConditionDlg` 的全部接口）
+
+| setter | 含义 |
+|---|---|
+| `setAirConditionEnable` / `setACEnable` | 空调总开关 / AC 开关 |
+| `setTemperature(float,float)` / `setTemperature(QString,QString)` | **左右温度**（双区）|
+| `setTemperatureRange(float,float)` | 温度范围 |
+| `setAirVolume(unsigned char)` | 风量档位 |
+| `setWindDirect(unsigned char)` / `setWindDirectEx` / `..._right` | **左右风向** |
+| `setAutoModeEnable(bool)` | 自动模式 |
+| `setCirculationMode(unsigned char)` | 内/外循环 |
+| `setDefrostingMode()` | 除霜 |
+| `setPTCEnable(bool)` / `setPTCModeVisible` | PTC 加热 |
+
+### 3. 车门弹窗
+
+`sub 0x21` / `0xD1` 是**位图**：把 payload 的一个字节拆成 bit0~bit7，打包成 QBitArray 再派发事件。
+实测车门帧：`FA 00 16 30 01 01`（开门）/ `... 01 00`（关门）。
+
+### 4. 盒子里"存在"的车辆信号清单（来自 UI 字符串，说明协议支持）
+
+| 类别 | 信号 |
+|---|---|
+| 车门/车窗 | 单个车门、全部车门、全部车窗、前部/后部/驾驶员侧车窗、后备箱 |
+| 空调 | 见上表（开关/双区温度/风量/双区风向/自动/循环/除霜/PTC）|
+| 灯光 | 大灯照明距离调节、动态大灯跟随、变道转向灯、转向前视、车内/车门环境照明 |
+| 底盘/行驶 | 手刹、车速（数字显示）、本次里程、行驶里程、档位（Gear Position）|
+| 安全 | 驾驶员未系安全带、胎压监测（直接式）、胎压设置 |
+| 保养 | 机油保养天数/里程、复位保养周期 |
+| 新能源 | 电池状态、电池组状态、单体电池状态、电池号 |
+| 提示语 | 空调/制动/启停"需要发动机运行"等状态提示 |
+
+> 注意：这些是**协议/UI 支持**的项；具体这台雅阁实际发出哪些，取决于 MCU 固件。
+
+### 5. 我们能不能拿到？——可行性对照
+
+| 方案 | 可行性 | 风险 | 说明 |
+|---|---|---|---|
+| **注入 MsnCoreApp 钩协议函数** | ❌ 不可行 | — | 会触发授权降级（demo software + 触摸失灵），与钩子多少无关 |
+| **串口 MITM**（pty 桥接）| ⚠️ 可行 | **高** | 能拿到全部收发；桥接异常会导致触摸失效、ACC 关机检测失效 |
+| **硬件抓 UART**（USB-TTL 只接 MCU 的 TX + GND）| ✅ 可行 | **低** | 纯被动监听，不影响原链路；需要拆开盒子接线 |
+| **外接 OBD/CAN 适配器** | ✅ 可行 | 低 | 标准方案，能拿到全部 CAN 原始信号（车速/转速/门/灯…）|
+
+**最终建议**：想长期用车辆数据，走 **OBD/CAN 硬件**；想在盒子上"顺便读"，用 **UART 被动抓包**（不接线到 TX 就不会干扰）。
+两条都不需要再碰盒子的软件授权链路。
